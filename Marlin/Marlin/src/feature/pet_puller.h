@@ -39,6 +39,7 @@ public:
 
   static void init();
   static void tick();
+  static void silence_beeper();
   static void on_kill();
   static void on_stop();
 

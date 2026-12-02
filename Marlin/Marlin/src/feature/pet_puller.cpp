@@ -13,6 +13,12 @@
 
 #if ENABLED(PET_PULLER)
 
+static_assert(KILL_PIN < 0, "PET puller must not use the RAMPS kill pin");
+static_assert(BEEPER_PIN < 0, "Marlin must not drive the buzzer pin");
+static_assert(LCD_PINS_RS == 16 && LCD_PINS_EN == 17, "20x4 control pins");
+static_assert(LCD_PINS_D4 == 23 && LCD_PINS_D7 == 29, "20x4 data pins");
+static_assert(BTN_EN1 == 37 && BTN_EN2 == 35 && BTN_ENC == 31, "encoder pins");
+
 #include "../MarlinCore.h"
 #include "../lcd/marlinui.h"
 #include "../module/motion.h"
@@ -382,7 +388,14 @@ void PetPuller::update_state() {
     state = hot ? PetState::READY : PetState::HEATING;
 }
 
+void PetPuller::silence_beeper() {
+  // Active buzzer. High or pulled up sounds; low is silent.
+  // D37 is an encoder channel on this adapter, so it stays an input.
+  OUT_WRITE(33, LOW);
+}
+
 void PetPuller::tick() {
+  silence_beeper();
   if (marlin_state == MF_INITIALIZING) return;
 
   if (save_at && ELAPSED(millis(), save_at)) {
@@ -407,6 +420,7 @@ void PetPuller::tick() {
 }
 
 void PetPuller::init() {
+  silence_beeper();
   load();
   // Never arm the heater or the motor from saved data.
   target_c = 0;
@@ -424,7 +438,9 @@ void PetPuller::init() {
   SERIAL_ECHOLNPGM("  E0 driver: ", PET_E0_DRIVER_LABEL);
   SERIAL_ECHOLNPGM("  Steps/mm placeholder: ", steps_per_mm);
   SERIAL_ECHOLNPGM("  Marlin EEPROM bytes: ", MarlinSettings::datasize());
+  SERIAL_ECHOLNPGM("  Beeper D33 low. Encoder D37/D35, click D31.");
   SERIAL_ECHOLNPGM("  Heater is off until Set Temperature or Start.");
+  ui.init_lcd();
   SERIAL_ECHOLNPGM("  Confirm thermistor, driver, and PSU before heating.");
 
   if (!hardware_confirmed)

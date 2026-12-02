@@ -160,8 +160,11 @@
 #define PID_EDIT_MENU
 #define PID_AUTOTUNE_MENU
 
-#define SPEAKER
-// RAMPS fan MOSFET D9 is unused. Soft PWM frees Timer 2 for the LCD beeper.
+// No kill button on this machine. The 20x4 EXP2 pin floats active and
+// Marlin treats that as a held kill switch.
+#define KILL_PIN -1
+
+// RAMPS fan MOSFET D9 is unused. Soft PWM keeps it off Timer 2.
 #define FAN_SOFT_PWM
 
 #undef SHOW_BOOTSCREEN
@@ -173,6 +176,29 @@
   #define REPRAP_DISCOUNT_FULL_GRAPHIC_SMART_CONTROLLER
 #elif defined(PET_LCD_SMART_20X4)
   #define REPRAP_DISCOUNT_SMART_CONTROLLER
+  // Reversed RAMPS smart adapter. The LCD data pins match the normal map.
+  // The buzzer is D33 (held low; a pull-up on it sounds continuously).
+  // The knob is the other pair: D37 and D35, click on D31.
+  // RRD names BTN_EN1 = EXP2_03 and BTN_EN2 = EXP2_05.
+  #define BEEPER_PIN -1
+  #define ENCODER_PULSES_PER_STEP 4
+  #define ENCODER_STEPS_PER_MENU_ITEM 1
+  #define EXP1_01_PIN 33
+  #define EXP1_02_PIN 31
+  #define EXP1_03_PIN 17
+  #define EXP1_04_PIN 16
+  #define EXP1_05_PIN 23
+  #define EXP1_06_PIN 25
+  #define EXP1_07_PIN 27
+  #define EXP1_08_PIN 29
+  #define EXP2_01_PIN 50
+  #define EXP2_02_PIN 52
+  #define EXP2_03_PIN 37
+  #define EXP2_04_PIN 53
+  #define EXP2_05_PIN 35
+  #define EXP2_06_PIN 51
+  #define EXP2_07_PIN 49
+  #define EXP2_08_PIN 41
 #elif defined(PET_LCD_CR10_STOCK)
   #define CR10_STOCKDISPLAY
 #endif

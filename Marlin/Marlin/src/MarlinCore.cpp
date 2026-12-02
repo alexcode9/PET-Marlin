@@ -1149,6 +1149,10 @@ void setup() {
     FASTIO_INIT();
   #endif
 
+  #if ENABLED(PET_PULLER)
+    PetPuller::silence_beeper();
+  #endif
+
   #ifdef BOARD_PREINIT
     BOARD_PREINIT(); // Low-level init (before serial init)
   #endif
