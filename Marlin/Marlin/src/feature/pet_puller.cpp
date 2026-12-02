@@ -19,9 +19,11 @@ static_assert(BEEPER_PIN < 0, "Marlin must not drive the buzzer pin");
 static_assert(LCD_PINS_RS == 16 && LCD_PINS_EN == 17, "20x4 control pins");
 static_assert(LCD_PINS_D4 == 23 && LCD_PINS_D7 == 29, "20x4 data pins");
 static_assert(BTN_EN1 == 37 && BTN_EN2 == 35 && BTN_ENC == 31, "encoder pins");
+static_assert(X_MIN_PIN == 3, "PET switch is the RAMPS X-min plug");
 
 #include "../MarlinCore.h"
 #include "../lcd/marlinui.h"
+#include "../module/endstops.h"
 #include "../module/motion.h"
 #include "../module/planner.h"
 #include "../module/settings.h"
@@ -74,6 +76,7 @@ PetState PetPuller::state = PetState::IDLE;
 bool PetPuller::hardware_confirmed = false;
 bool PetPuller::direction_reversed = false;
 bool PetPuller::run_requested = false;
+bool PetPuller::filament_present = false;
 int16_t PetPuller::target_c = 0;
 int16_t PetPuller::preset_c = PET_DEFAULT_PRESET_C;
 int16_t PetPuller::min_safe_c = PET_DEFAULT_MIN_SAFE_C;
@@ -86,6 +89,9 @@ float PetPuller::steps_per_mm = float(PET_DEFAULT_STEPS_PER_MM);
 float PetPuller::accel_mm_s2 = float(PET_DEFAULT_ACCEL_MM_S2);
 bool PetPuller::direction_latched = false;
 bool PetPuller::motor_released = true;
+bool PetPuller::filament_raw = false;
+bool PetPuller::filament_sampled = false;
+millis_t PetPuller::filament_raw_ms = 0;
 millis_t PetPuller::save_at = 0;
 
 PGM_P PetPuller::state_pgm() {
@@ -171,7 +177,7 @@ void PetPuller::apply_motion_settings() {
 
 void PetPuller::apply_heater() {
   celsius_t want = 0;
-  if (hardware_confirmed && IsRunning() && state != PetState::FAULT)
+  if (hardware_confirmed && filament_present && IsRunning() && state != PetState::FAULT)
     want = target_c;
   if (thermalManager.degTargetHotend(0) != want)
     thermalManager.setTargetHotend(want, 0);
@@ -281,6 +287,64 @@ void PetPuller::on_stop() {
   enter_fault();
 }
 
+bool PetPuller::read_filament_raw() {
+  // Same sense as Marlin's endstop bit: triggered when the pin disagrees
+  // with X_MIN_ENDSTOP_INVERTING. A stock NC switch is triggered while pushed.
+  const bool triggered = READ(X_MIN_PIN) != X_MIN_ENDSTOP_INVERTING;
+  return PET_PRESENT_WHEN_TRIGGERED ? triggered : !triggered;
+}
+
+void PetPuller::on_filament_out() {
+  const bool tuning = wait_for_heatup;
+  run_requested = false;
+  target_c = 0;
+  wait_for_heatup = false;
+
+  const bool moving = planner.has_blocks_queued()
+                   || state == PetState::RUNNING
+                   || state == PetState::STOPPING;
+  if (moving) {
+    planner.quick_stop();
+    if (state != PetState::FAULT) state = PetState::STOPPING;
+  }
+  else if (state != PetState::FAULT)
+    state = PetState::IDLE;
+
+  // M303 writes the heater PWM directly, so a target of 0 is not enough.
+  if (tuning || thermalManager.degTargetHotend(0) != 0)
+    thermalManager.disable_all_heaters();
+  else
+    apply_heater();
+
+  ui.set_status(F("PET empty"));
+  if (!ui.on_status_screen()) ui.return_to_status();
+}
+
+void PetPuller::poll_filament() {
+  if (marlin_state == MF_INITIALIZING) return;
+
+  // A held switch must not abort the pull. Marlin treats X-min as an endstop.
+  if (endstops.global_enabled()) endstops.enable_globally(false);
+
+  const bool raw = read_filament_raw();
+  const millis_t now = millis();
+  if (!filament_sampled || raw != filament_raw) {
+    filament_raw = raw;
+    filament_raw_ms = now;
+    if (!filament_sampled) {
+      filament_present = raw;
+      filament_sampled = true;
+      return;
+    }
+  }
+
+  if (filament_present == filament_raw) return;
+  if (!ELAPSED(now, filament_raw_ms + PET_FILAMENT_DEBOUNCE_MS)) return;
+
+  filament_present = filament_raw;
+  if (!filament_present) on_filament_out();
+}
+
 bool PetPuller::enqueue_segment() {
   if (planner.cleaning_buffer_counter) return false;
   if (planner.moves_free() < 2) return false;
@@ -356,6 +420,11 @@ void PetPuller::update_state() {
     sync_plan_position();
   }
 
+  if (!filament_present && (run_requested || target_c > 0)) {
+    on_filament_out();
+    return;
+  }
+
   const celsius_t now = thermalManager.wholeDegHotend(0);
   const bool hot = target_c > 0 && now >= start_c();
 
@@ -398,6 +467,7 @@ void PetPuller::silence_beeper() {
 void PetPuller::tick() {
   silence_beeper();
   if (marlin_state == MF_INITIALIZING) return;
+  poll_filament();
 
   if (save_at && ELAPSED(millis(), save_at)) {
     save_at = 0;
@@ -440,6 +510,8 @@ void PetPuller::init() {
   SERIAL_ECHOLNPGM("  Steps/mm placeholder: ", steps_per_mm);
   SERIAL_ECHOLNPGM("  Marlin EEPROM bytes: ", MarlinSettings::datasize());
   SERIAL_ECHOLNPGM("  Beeper D33 low. Encoder D37/D35, click D31.");
+  SERIAL_ECHOLNPGM("  X-min held = PET present. Release stops heat and pull.");
+  poll_filament();
   SERIAL_ECHOLNPGM("  Heater is off until Set Temperature or Start.");
   ui.init_lcd();
   SERIAL_ECHOLNPGM("  Confirm thermistor, driver, and PSU before heating.");
@@ -456,6 +528,10 @@ void PetPuller::request_start() {
   if (!hardware_confirmed) {
     ui.set_status(F("Confirm hardware first"));
     ui.goto_screen(menu_pet_confirm);
+    return;
+  }
+  if (!filament_present) {
+    ui.set_status(F("No PET"));
     return;
   }
   if (speed_mm_min < PET_MIN_RUN_MM_MIN)
@@ -573,6 +649,10 @@ void PetPuller::commit_target() {
   sanitize();
   if (!hardware_confirmed) {
     ui.goto_screen(menu_pet_confirm);
+    return;
+  }
+  if (preset_c > 0 && !filament_present) {
+    ui.set_status(F("No PET"));
     return;
   }
   target_c = preset_c;

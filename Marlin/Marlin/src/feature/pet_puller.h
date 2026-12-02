@@ -25,6 +25,7 @@ public:
   static bool hardware_confirmed;
   static bool direction_reversed;
   static bool run_requested;
+  static bool filament_present;
 
   static int16_t target_c;       // live heater setpoint, 0 = off
   static int16_t preset_c;       // last edited setpoint, restored only by the user
@@ -39,6 +40,7 @@ public:
 
   static void init();
   static void tick();
+  static void poll_filament();
   static void silence_beeper();
   static void on_kill();
   static void on_stop();
@@ -68,6 +70,9 @@ public:
 private:
   static bool direction_latched;
   static bool motor_released;
+  static bool filament_raw;
+  static bool filament_sampled;
+  static millis_t filament_raw_ms;
   static millis_t save_at;
 
   static void sanitize();
@@ -77,6 +82,8 @@ private:
   static void load();
   static void save_record();
   static void enter_fault();
+  static void on_filament_out();
+  static bool read_filament_raw();
   static void update_state();
   static void service_motion();
   static bool enqueue_segment();

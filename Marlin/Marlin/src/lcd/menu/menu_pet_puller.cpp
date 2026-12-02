@@ -66,7 +66,8 @@ void pet_puller_status_screen() {
   snprintf_P(line0, sizeof(line0), PSTR("%3d/%3dC %.8s"),
              int(thermalManager.wholeDegHotend(0)), int(PetPuller::target_c), state_text);
   snprintf_P(line1, sizeof(line1), PSTR("Speed %d mm/min"), int(PetPuller::speed_mm_min));
-  snprintf_P(line2, sizeof(line2), PSTR("Dir %s"),
+  snprintf_P(line2, sizeof(line2), PSTR("PET %-3s %s"),
+             PetPuller::filament_present ? "in" : "out",
              PetPuller::direction_reversed ? "reverse" : "forward");
 
   const bool pulling = PetPuller::run_requested
@@ -175,10 +176,12 @@ void menu_pet_settings() {
 }
 
 void menu_pet_puller() {
-  char temp[16], speed[16], motor[12];
+  char temp[16], speed[16], motor[12], pet[8];
   line_pair(temp, sizeof(temp), thermalManager.wholeDegHotend(0), PetPuller::target_c);
   snprintf_P(speed, sizeof(speed), PSTR("%d mm/min"), int(PetPuller::speed_mm_min));
   copy_pgm(motor, sizeof(motor), PetPuller::state_pgm());
+  strncpy_P(pet, PetPuller::filament_present ? PSTR("in") : PSTR("out"), sizeof(pet) - 1);
+  pet[sizeof(pet) - 1] = '\0';
 
   const bool pulling = PetPuller::run_requested
                     || PetPuller::state == PetState::RUNNING
@@ -189,6 +192,7 @@ void menu_pet_puller() {
   STATIC_ITEM_F(F("Temperature:"), SS_LEFT, temp);
   STATIC_ITEM_F(F("Speed:"), SS_LEFT, speed);
   STATIC_ITEM_F(F("Motor:"), SS_LEFT, motor);
+  STATIC_ITEM_F(F("PET:"), SS_LEFT, pet);
 
   if (PetPuller::state == PetState::FAULT)
     ACTION_ITEM_F(F("Clear Fault"), PetPuller::clear_fault);

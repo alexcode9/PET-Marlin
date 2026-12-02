@@ -934,6 +934,9 @@ void MarlinUI::init() {
   }
 
   void MarlinUI::update() {
+    #if ENABLED(PET_PULLER)
+      PetPuller::poll_filament();
+    #endif
 
     static uint16_t max_display_update_time = 0;
     millis_t ms = millis();

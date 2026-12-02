@@ -162,6 +162,14 @@
 #undef MAX_SOFTWARE_ENDSTOP_X
 #define DISABLE_REDUCED_ACCURACY_WARNING
 
+// X-min is a filament switch, not a carriage endstop. It stays pushed while
+// PET is present. Releasing it turns the heater off and stops the pull.
+// Putting PET back does not resume; Start Pulling is required again.
+// A stock RAMPS NC switch with X_MIN_ENDSTOP_INVERTING false reads as
+// triggered while pushed. Set this to 0 if the held switch reads the other way.
+#define PET_PRESENT_WHEN_TRIGGERED 1
+#define PET_FILAMENT_DEBOUNCE_MS 200
+
 #define EEPROM_SETTINGS
 #define EEPROM_AUTO_INIT
 
