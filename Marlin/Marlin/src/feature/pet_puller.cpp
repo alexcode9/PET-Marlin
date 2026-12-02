@@ -1,7 +1,8 @@
 /**
  * PET filament puller.
  *
- * Continuous E0 motion is a short queue of extrude-only planner blocks.
+ * Continuous X motion is a short queue of X-only planner blocks.
+ * The pull motor is on the RAMPS X driver, not E0.
  * The stepper ISR, temperature ISR, and LCD stay on Marlin's normal paths.
  * The queue depth is capped, so the planner cannot grow without bound and
  * buffer_line is never asked to wait.
@@ -101,8 +102,11 @@ PGM_P PetPuller::state_pgm() {
 
 int16_t PetPuller::stop_c() {
   int32_t band = int32_t(target_c) - window_c - hysteresis_c;
-  if (band < min_safe_c) band = min_safe_c;
+  // The safe floor applies only when the chosen target is above it.
+  // A lower target, such as a bench test, uses its own window.
+  if (target_c >= min_safe_c && band < min_safe_c) band = min_safe_c;
   if (band < 0) band = 0;
+  if (target_c > 0 && band >= target_c) band = target_c - 1;
   return int16_t(band);
 }
 
@@ -118,7 +122,6 @@ int16_t PetPuller::start_c() {
 bool PetPuller::setpoint_valid() {
   return target_c > 0
       && speed_mm_min >= PET_MIN_RUN_MM_MIN
-      && target_c >= int16_t(min_safe_c + hysteresis_c)
       && start_c() <= target_c
       && start_c() > stop_c();
 }
@@ -148,7 +151,7 @@ void PetPuller::sanitize() {
 
 void PetPuller::apply_limits() {
   sanitize();
-  planner.settings.max_feedrate_mm_s[E_AXIS] = max_speed_mm_min / 60.0f;
+  planner.settings.max_feedrate_mm_s[X_AXIS] = max_speed_mm_min / 60.0f;
   planner.flow_percentage[0] = 100;
   planner.e_factor[0] = 1.0f;
 }
@@ -156,13 +159,13 @@ void PetPuller::apply_limits() {
 void PetPuller::apply_motion_settings() {
   if (planner.has_blocks_queued() || planner.cleaning_buffer_counter) return;
   sanitize();
-  planner.settings.axis_steps_per_mm[E_AXIS] = steps_per_mm;
-  planner.settings.max_acceleration_mm_per_s2[E_AXIS] = uint32_t(accel_mm_s2 + 0.5f);
+  planner.settings.axis_steps_per_mm[X_AXIS] = steps_per_mm;
+  planner.settings.max_acceleration_mm_per_s2[X_AXIS] = uint32_t(accel_mm_s2 + 0.5f);
   planner.settings.acceleration = accel_mm_s2;
   planner.settings.retract_acceleration = accel_mm_s2;
   planner.settings.travel_acceleration = accel_mm_s2;
   apply_limits();
-  current_position.e = 0;
+  current_position.x = 0;
   planner.refresh_positioning();
 }
 
@@ -249,7 +252,7 @@ void PetPuller::save_all() {
 void PetPuller::release_motor() {
   if (motor_released) return;
   if (planner.has_blocks_queued() || planner.cleaning_buffer_counter) return;
-  stepper.disable_extruder();
+  stepper.disable_axis(X_AXIS);
   motor_released = true;
 }
 
@@ -262,7 +265,7 @@ void PetPuller::enter_fault() {
     thermalManager.setTargetHotend(0, 0);
   if (first) {
     planner.quick_stop();
-    stepper.disable_extruder();
+    stepper.disable_axis(X_AXIS);
     motor_released = true;
   }
 }
@@ -281,16 +284,15 @@ void PetPuller::on_stop() {
 bool PetPuller::enqueue_segment() {
   if (planner.cleaning_buffer_counter) return false;
   if (planner.moves_free() < 2) return false;
-  if (thermalManager.tooColdToExtrude(0)) return false;
   if (speed_mm_min < PET_MIN_RUN_MM_MIN) return false;
 
-  // Keep the logical E coordinate at 0 between segments. Doing that while
+  // Keep the logical X coordinate at 0 between segments. Doing that while
   // blocks are queued would desynchronize the planner, so refuse until the
   // queue has drained and then resync.
-  if (planner.position.e != 0 || current_position.e != 0) {
+  if (planner.position.x != 0 || current_position.x != 0) {
     if (planner.has_blocks_queued()) return false;
-    current_position.e = 0;
-    planner.set_e_position_mm(0);
+    current_position.x = 0;
+    sync_plan_position();
   }
 
   const float mm_s = speed_mm_min / 60.0f;
@@ -298,25 +300,24 @@ bool PetPuller::enqueue_segment() {
   if (seg < 0.5f) seg = 0.5f;
   if (seg > 5.0f) seg = 5.0f;
 
-  const float steps_per = planner.settings.axis_steps_per_mm[E_AXIS];
+  const float steps_per = planner.settings.axis_steps_per_mm[X_AXIS];
   if (steps_per < 1.0f) return false;
   const float min_mm = float(MIN_STEPS_PER_SEGMENT + 1) / steps_per;
   if (seg < min_mm) seg = min_mm;
-  if (seg > EXTRUDE_MAXLENGTH) return false;
   if (direction_latched) seg = -seg;
 
   xyze_pos_t target = current_position;
-  target.e = seg;
+  target.x = seg;
 
-  const int32_t e_before = planner.position.e;
+  const int32_t x_before = planner.position.x;
   const uint8_t queued_before = planner.movesplanned();
   const bool accepted = planner.buffer_line(target, mm_s, 0);
 
-  // The block already stores its step delta. Put the absolute E coordinate
+  // The block already stores its step delta. Put the absolute X coordinate
   // back so a multi-hour pull cannot walk the int32 step position off the end.
-  if (planner.position.e != e_before)
-    planner.position.e = e_before;
-  current_position.e = 0;
+  if (planner.position.x != x_before)
+    planner.position.x = x_before;
+  current_position.x = 0;
 
   if (!accepted) return false;
   if (planner.movesplanned() == queued_before) return false;
@@ -327,7 +328,7 @@ bool PetPuller::enqueue_segment() {
 
 void PetPuller::service_motion() {
   const celsius_t now = thermalManager.wholeDegHotend(0);
-  if (now < stop_c() || thermalManager.tooColdToExtrude(0)) {
+  if (now < stop_c()) {
     state = PetState::STOPPING;
     return;
   }
@@ -335,8 +336,8 @@ void PetPuller::service_motion() {
   if (direction_latched != direction_reversed) {
     if (planner.has_blocks_queued()) return;
     direction_latched = direction_reversed;
-    current_position.e = 0;
-    planner.set_e_position_mm(0);
+    current_position.x = 0;
+    sync_plan_position();
   }
 
   uint8_t guard = PET_QUEUE_DEPTH;
@@ -349,14 +350,14 @@ void PetPuller::service_motion() {
 void PetPuller::update_state() {
   if (state == PetState::STOPPING) {
     if (planner.has_blocks_queued() || planner.cleaning_buffer_counter) return;
-    stepper.disable_extruder();
+    stepper.disable_axis(X_AXIS);
     motor_released = true;
-    current_position.e = 0;
-    planner.set_e_position_mm(0);
+    current_position.x = 0;
+    sync_plan_position();
   }
 
   const celsius_t now = thermalManager.wholeDegHotend(0);
-  const bool hot = now >= start_c() && !thermalManager.tooColdToExtrude(0);
+  const bool hot = target_c > 0 && now >= start_c();
 
   if (run_requested) {
     if (!setpoint_valid()) {
@@ -457,10 +458,8 @@ void PetPuller::request_start() {
     ui.goto_screen(menu_pet_confirm);
     return;
   }
-  if (speed_mm_min < PET_MIN_RUN_MM_MIN) {
-    ui.set_status(F("Set pull speed"));
-    return;
-  }
+  if (speed_mm_min < PET_MIN_RUN_MM_MIN)
+    speed_mm_min = PET_START_SPEED_MM_MIN;
 
   const int16_t want = target_c > 0 ? target_c : preset_c;
   if (want <= 0) {
@@ -523,8 +522,8 @@ void PetPuller::clear_fault() {
   target_c = 0;
   state = PetState::IDLE;
   if (!planner.has_blocks_queued() && !planner.cleaning_buffer_counter) {
-    current_position.e = 0;
-    planner.set_e_position_mm(0);
+    current_position.x = 0;
+    sync_plan_position();
   }
   ui.set_status(F("Fault cleared"));
   ui.return_to_status();

@@ -32,10 +32,9 @@
 // Wrong table + confirmation = wrong temperature and a possible heater fire.
 #define PET_THERMISTOR_TYPE 1
 
-// Step/dir driver on the RAMPS E0 socket. A4988 is the historical RAMPS
-// default. DRV8825 needs a longer step pulse; TMC UART/SPI needs a different
-// driver type and wiring. Current on A4988/DRV8825 is the module potentiometer,
-// not a firmware value.
+// The pull motor is plugged into the RAMPS X driver socket, not E0.
+// A4988 is the historical RAMPS default. DRV8825 needs a longer step pulse.
+// Current on A4988/DRV8825 is the module potentiometer, not a firmware value.
 #define PET_E0_DRIVER_TYPE A4988
 #define PET_E0_DRIVER_LABEL "A4988"
 
@@ -56,7 +55,7 @@
 // Uncalibrated steps/mm. Calibrate before trusting mm/min. See the README.
 #define PET_DEFAULT_STEPS_PER_MM 100
 
-// Gentle E-only acceleration (mm/s^2). E-only moves use retract acceleration.
+// Gentle acceleration for the X pull motor (mm/s^2).
 #define PET_DEFAULT_ACCEL_MM_S2 100
 
 // Speed cap until the mechanics are proven. mm/min. Runtime menu can raise
@@ -67,8 +66,11 @@
 // Slowest non-zero pull command. Kept above Marlin's minimum planner speed.
 #define PET_MIN_RUN_MM_MIN 5
 
-// Cold-extrusion floor, in °C. This is Marlin's safety floor, not a PET
-// processing temperature. Pulling is also refused below the runtime minimum.
+// Used when Start Pulling is pressed while speed is still 0.
+#define PET_START_SPEED_MM_MIN 60
+
+// Marlin's extruder cold floor. The pull motor is on X, so this does not
+// gate the motor. It stays in place so a host G1 E still cannot cold-extrude.
 #define PET_EXTRUDE_MINTEMP 170
 
 // Runtime defaults. Target 0 means the heater is off.
@@ -113,17 +115,20 @@
 #undef E0_DRIVER_TYPE
 #define E0_DRIVER_TYPE PET_E0_DRIVER_TYPE
 
+#undef X_DRIVER_TYPE
+#define X_DRIVER_TYPE PET_E0_DRIVER_TYPE
+
 #undef EXTRUDE_MINTEMP
 #define EXTRUDE_MINTEMP PET_EXTRUDE_MINTEMP
 
 #undef DEFAULT_AXIS_STEPS_PER_UNIT
-#define DEFAULT_AXIS_STEPS_PER_UNIT { 80, 80, 400, PET_DEFAULT_STEPS_PER_MM }
+#define DEFAULT_AXIS_STEPS_PER_UNIT { PET_DEFAULT_STEPS_PER_MM, 80, 400, 100 }
 
 #undef DEFAULT_MAX_FEEDRATE
-#define DEFAULT_MAX_FEEDRATE { 5, 5, 1, 5 }
+#define DEFAULT_MAX_FEEDRATE { 20, 5, 1, 5 }
 
 #undef DEFAULT_MAX_ACCELERATION
-#define DEFAULT_MAX_ACCELERATION { 100, 100, 100, PET_DEFAULT_ACCEL_MM_S2 }
+#define DEFAULT_MAX_ACCELERATION { PET_DEFAULT_ACCEL_MM_S2, 100, 100, 100 }
 
 #undef DEFAULT_ACCELERATION
 #define DEFAULT_ACCELERATION PET_DEFAULT_ACCEL_MM_S2
@@ -148,10 +153,13 @@
 #undef PREHEAT_2_TEMP_BED
 #define PREHEAT_2_TEMP_BED 0
 
-// Unused axes never stay energized.
-#define DISABLE_X
+// Y and Z have no motors. X is the pull motor and is enabled only while pulling.
 #define DISABLE_Y
 #define DISABLE_Z
+
+// No carriage, so X travel limits must not clip the continuous pull.
+#undef MIN_SOFTWARE_ENDSTOP_X
+#undef MAX_SOFTWARE_ENDSTOP_X
 #define DISABLE_REDUCED_ACCURACY_WARNING
 
 #define EEPROM_SETTINGS
@@ -216,6 +224,7 @@
 #undef SLOWDOWN
 
 // Do not drop the pull motor because the planner paused between segments.
+#undef DISABLE_IDLE_X
 #undef DISABLE_IDLE_E
 #undef DEFAULT_STEPPER_TIMEOUT_SEC
 #define DEFAULT_STEPPER_TIMEOUT_SEC 0
