@@ -40,8 +40,9 @@
 #define PET_E0_DRIVER_LABEL "A4988"
 
 // Select the panel that is actually plugged in. Exactly one.
-#define PET_LCD_FULL_GRAPHIC
-//#define PET_LCD_SMART_20X4
+// Confirmed on this machine: 20x4 character LCD (RepRapDiscount Smart Controller).
+//#define PET_LCD_FULL_GRAPHIC
+#define PET_LCD_SMART_20X4
 //#define PET_LCD_CR10_STOCK
 
 #if defined(PET_LCD_FULL_GRAPHIC) + defined(PET_LCD_SMART_20X4) + defined(PET_LCD_CR10_STOCK) != 1

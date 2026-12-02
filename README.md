@@ -14,7 +14,7 @@ Edit `Marlin/Marlin/pet_puller_config.h` before the first flash. These values ar
 | --- | --- | --- |
 | `PET_THERMISTOR_TYPE` | `1` (100k EPCOS table) | The number matches the sensor on T0. Table numbers are the list in `Configuration.h`. |
 | `PET_E0_DRIVER_TYPE` | `A4988` | The type matches the chip on the E0 socket. Also set `PET_E0_DRIVER_LABEL` to the same name. |
-| `PET_LCD_FULL_GRAPHIC` | selected | The panel on EXP1/EXP2 is a RepRapDiscount full-graphic 12864. |
+| `PET_LCD_SMART_20X4` | selected | The panel on EXP1/EXP2 is a 20x4 character LCD (RepRapDiscount Smart Controller). |
 | Supply vs cartridge | not in firmware | The RAMPS input voltage matches the heater cartridge. |
 | Driver current | not in firmware | The module potentiometer and sense resistors are set for this motor. |
 

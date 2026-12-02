@@ -94,17 +94,9 @@ void pet_puller_status_screen() {
 }
 
 void menu_pet_confirm() {
-  char sensor[8];
-  snprintf_P(sensor, sizeof(sensor), PSTR("%d"), int(TEMP_SENSOR_0));
-
   START_MENU();
   STATIC_ITEM_F(F("CONFIRM HARDWARE"), SS_CENTER);
-  STATIC_ITEM_F(F("Sensor type"), SS_LEFT, sensor);
-  STATIC_ITEM_F(F("E0 driver"), SS_LEFT, PET_E0_DRIVER_LABEL);
-  STATIC_ITEM_F(F("Room temp must"), SS_CENTER);
-  STATIC_ITEM_F(F("look correct"), SS_CENTER);
-  STATIC_ITEM_F(F("PSU must match"), SS_CENTER);
-  STATIC_ITEM_F(F("the cartridge"), SS_CENTER);
+  STATIC_ITEM_F(F("Temp must match room"), SS_CENTER);
   ACTION_ITEM_F(F("I have confirmed"), PetPuller::confirm_hardware);
   ACTION_ITEM_F(F("Not yet"), ui.return_to_status);
   END_MENU();
